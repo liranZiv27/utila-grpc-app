@@ -12,11 +12,13 @@ steps:
     args: ["vet", "./..."]
   - name: golang:1.26
     entrypoint: go
-    args: ["test", "./..."]
+    args: ["test", "-race", "./..."]
   - name: gcr.io/cloud-builders/docker
     env: ["DOCKER_BUILDKIT=1"]
     args:
       - build
+      - --build-arg
+      - VERSION=${SHORT_SHA}
       - -t
       - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_IMAGE}:${SHORT_SHA}
       - .

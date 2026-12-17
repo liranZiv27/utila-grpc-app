@@ -21,7 +21,7 @@ import (
 	xdscreds "google.golang.org/grpc/credentials/xds"
 	_ "google.golang.org/grpc/xds" // registers the xds:/// resolver and xDS balancers
 
-	pb "github.com/liranZiv27/utila-grpc-app/proto/helloworld"
+	pb "github.com/liranZiv27/utila-grpc-app/proto/helloworld/v1"
 )
 
 var (
@@ -48,8 +48,12 @@ func main() {
 		slog.Error("creating client", "target", *target, "err", err)
 		os.Exit(1)
 	}
-	defer conn.Close()
-	client := pb.NewGreeterClient(conn)
+	defer func() {
+		if err := conn.Close(); err != nil {
+			slog.Warn("closing connection", "err", err)
+		}
+	}()
+	client := pb.NewGreeterServiceClient(conn)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -59,7 +63,7 @@ func main() {
 	defer ticker.Stop()
 	for i := 1; *count == 0 || i <= *count; i++ {
 		callCtx, cancel := context.WithTimeout(ctx, *timeout)
-		reply, err := client.SayHello(callCtx, &pb.HelloRequest{Name: *name}, grpc.WaitForReady(true))
+		reply, err := client.SayHello(callCtx, &pb.SayHelloRequest{Name: *name}, grpc.WaitForReady(true))
 		cancel()
 		if err != nil {
 			slog.Error("SayHello failed", "call", i, "err", err)

@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package helloworld.v1;
+
+option go_package = "github.com/liranZiv27/utila-grpc-app/proto/helloworld/v1;helloworldv1";
+
+// GreeterService is a minimal service used to demonstrate proxyless gRPC
+// load balancing over Cloud Service Mesh (xDS).
+service GreeterService {
+  rpc SayHello(SayHelloRequest) returns (SayHelloResponse);
+}
+
+message SayHelloRequest {
+  string name = 1;
+}
+
+message SayHelloResponse {
+  string message = 1;
+  // Pod that served the request, so the client can show how calls spread.
+  string served_by = 2;
+}

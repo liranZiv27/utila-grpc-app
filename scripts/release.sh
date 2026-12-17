@@ -6,6 +6,11 @@ set -euo pipefail
 PROJECT_ID=${1:?project id}
 GITOPS_DIR=${2:?path to utila-gitops checkout}
 REGION=${REGION:-us-central1}
+# The tag is the commit SHA, so refuse to build from a dirty tree.
+if [[ -n "$(git status --porcelain)" ]]; then
+  echo "working tree is dirty; commit first so the image tag matches the code" >&2
+  exit 1
+fi
 TAG=$(git rev-parse --short HEAD)
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/grpc-mesh/greeter"
 

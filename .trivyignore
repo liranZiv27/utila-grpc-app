@@ -1,0 +1,3 @@
+# DS-0026 (no HEALTHCHECK): the image runs on Kubernetes, where the Deployment
+# defines gRPC readiness and liveness probes; Docker HEALTHCHECK is ignored there.
+DS-0026
