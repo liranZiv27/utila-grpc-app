@@ -75,7 +75,8 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [go, proto, image]
     runs-on: ubuntu-latest
-    environment: dev
+    # No `environment:` here on purpose: it would change the OIDC subject to
+    # repo:...:environment:dev, which the Google trust condition rejects.
     permissions:
       contents: read
       id-token: write
