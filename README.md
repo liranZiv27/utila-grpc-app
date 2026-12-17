@@ -13,7 +13,7 @@ Deployment (Terraform and Kubernetes manifests, reconciled by Argo CD) lives in 
 | [`proto/helloworld`](proto/helloworld) | Service definition and generated code. The reply carries `served_by` (the server pod name) so load balancing is visible. |
 | [`Dockerfile`](Dockerfile) | Multi-stage build; one distroless, non-root image holding `/server` (default) and `/client`. |
 | [`cloudbuild.yaml`](cloudbuild.yaml) | Vet, test, build and push to Artifact Registry on Cloud Build. |
-| [`scripts/release.sh`](scripts/release.sh) | Build on Cloud Build, then bump the image tag in the GitOps repo; Argo CD rolls it out. |
+| [`scripts/release.sh`](scripts/release.sh) | Build on Cloud Build, then bump `image.tag` in the GitOps repo's Helm values; Argo CD rolls it out. |
 
 ## How it works
 

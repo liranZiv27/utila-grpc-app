@@ -12,9 +12,10 @@ IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/grpc-mesh/greeter"
 gcloud builds submit --project "$PROJECT_ID" --region "$REGION" \
   --config cloudbuild.yaml --substitutions "_REGION=${REGION},SHORT_SHA=${TAG}" .
 
-cd "$GITOPS_DIR/k8s/greeter"
-kubectl kustomize . >/dev/null # sanity check before editing
-sed -i.bak -E "s#^(    newName: ).*#\1${IMAGE}#; s#^(    newTag: ).*#\1${TAG}#" kustomization.yaml && rm kustomization.yaml.bak
-git -C "$GITOPS_DIR" add k8s/greeter/kustomization.yaml
+VALUES="$GITOPS_DIR/charts/greeter/values.yaml"
+# Only the image block's repository/tag lines are rewritten.
+sed -i.bak -E "/^image:/,/^[^ ]/ { s#^(  repository: ).*#\1${IMAGE}#; s#^(  tag: ).*#\1${TAG}#; }" "$VALUES" && rm "$VALUES.bak"
+helm lint "$GITOPS_DIR/charts/greeter" >/dev/null
+git -C "$GITOPS_DIR" add charts/greeter/values.yaml
 git -C "$GITOPS_DIR" commit -m "greeter: deploy ${TAG}"
 git -C "$GITOPS_DIR" push
