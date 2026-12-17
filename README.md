@@ -14,9 +14,9 @@ Deployment (Terraform, the Helm chart reconciled by Argo CD), the technical writ
 | [`cmd/client/client.go`](cmd/client/client.go) | Client that dials `xds:///helloworld.grpc-mesh.svc.cluster.local:50051` and calls `SayHello` in a loop, logging which pod answered. |
 | [`proto/helloworld/v1`](proto/helloworld/v1) | Service definition (`helloworld.v1.GreeterService`) and generated code, managed with [buf](buf.yaml). The response carries `served_by` (the server pod name) so load balancing is visible. |
 | [`Dockerfile`](Dockerfile) | Multi-stage, cross-platform build; one distroless, non-root image holding `/server` (default) and `/client`, with the version stamped in. |
-| [`.github/workflows/ci.yaml`](.github/workflows/ci.yaml) | golangci-lint, race tests, govulncheck, buf lint, image build and Trivy scan. Actions are pinned by SHA. |
+| [`.github/workflows/ci.yaml`](.github/workflows/ci.yaml) | golangci-lint, race tests, govulncheck, buf lint, image build and Trivy scan. On merge to `main`, `deploy-dev` pushes `greeter:<sha>` (keyless, Workload Identity Federation) and commits the tag to the GitOps repo's dev values, so **every merge deploys to dev**. Prod is promoted manually from the GitOps repo. Actions are pinned by SHA. |
 | [`cloudbuild.yaml`](cloudbuild.yaml) | Vet, test, build and push to Artifact Registry on Cloud Build. |
-| [`scripts/release.sh`](scripts/release.sh) | Build on Cloud Build, then bump `image.tag` in the GitOps repo's Helm values; Argo CD rolls it out. |
+| [`scripts/release.sh`](scripts/release.sh) | Break-glass manual deploy to dev through Cloud Build, for when GitHub Actions is unavailable. |
 
 ## How it works
 
@@ -57,11 +57,7 @@ golangci-lint run ./... && buf lint
 docker build -t greeter .
 ```
 
-Or with no local Docker, on Cloud Build:
-
-```bash
-scripts/release.sh <project-id> ../utila-gitops
-```
+Deploying is automatic: merge to `main` and CI ships the image to dev. Promotion to prod is a reviewed pull request in the GitOps repo; see its [delivery pipeline](https://github.com/liranZiv27/utila-gitops#delivery-pipeline).
 
 ## Regenerating the protobuf code
 

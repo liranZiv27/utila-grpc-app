@@ -1,4 +1,8 @@
 name: ci
+# Pull requests: lint, test, build and scan.
+# Merge to main: the same checks, then the "deploy-dev" job publishes the image
+# and points the dev environment at it (continuous deployment). Prod is
+# promoted manually from the GitOps repo (promote-to-prod workflow).
 on:
   push:
     branches: [main]
@@ -6,6 +10,13 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: us-central1-docker.pkg.dev/imposing-woods-196210/grpc-mesh/greeter
 
 jobs:
   go:
@@ -41,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build (not pushed; Cloud Build publishes to Artifact Registry)
+      - name: Build (scanned here; deploy-dev publishes it)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -55,3 +66,71 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+
+  # Continuous deployment to dev. Runs only for pushes to main, after every
+  # check above passed. Keyless: GitHub's OIDC token is exchanged for a
+  # short-lived Google token (Workload Identity Federation, terraform/ci.tf in
+  # the GitOps repo), which may push to the one Artifact Registry repository.
+  deploy-dev:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [go, proto, image]
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy-dev
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Image tag
+        id: meta
+        run: echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - id: gcp
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_CI_SERVICE_ACCOUNT }}
+          token_format: access_token
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: us-central1-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.gcp.outputs.access_token }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:${{ steps.meta.outputs.tag }}
+          build-args: VERSION=${{ steps.meta.outputs.tag }}
+          provenance: mode=max
+          sbom: true
+      # The only credential stored in GitHub: a deploy key that can write to
+      # the GitOps repo and nothing else. The commit is what Argo CD deploys.
+      - name: Point dev at the new image
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          GITOPS_DEPLOY_KEY: ${{ secrets.GITOPS_DEPLOY_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$GITOPS_DEPLOY_KEY" > ~/.ssh/gitops && chmod 600 ~/.ssh/gitops
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/gitops -o IdentitiesOnly=yes"
+          git clone --depth 1 git@github.com:liranZiv27/utila-gitops.git gitops
+          cd gitops
+          yq -i ".image.tag = \"${TAG}\"" charts/greeter/values-dev.yaml
+          if git diff --quiet; then echo "dev already runs ${TAG}"; exit 0; fi
+          git config user.name "greeter-ci[bot]"
+          git config user.email "greeter-ci@users.noreply.github.com"
+          git commit -am "dev: deploy greeter ${TAG}" \
+            -m "From ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA} (run ${GITHUB_RUN_ID})."
+          pushed=""
+          for i in 1 2 3; do
+            if git pull --rebase -q && git push -q; then pushed=1; break; fi
+            sleep $((i * 5))
+          done
+          [[ -n "$pushed" ]] || { echo "::error::could not push to the GitOps repo"; exit 1; }
+          echo "### dev now runs \`${TAG}\`" >> "$GITHUB_STEP_SUMMARY"
