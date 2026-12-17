@@ -1,0 +1,26 @@
+# Builds the image on Cloud Build (no local Docker needed) and pushes it to
+# Artifact Registry, tagged with the commit SHA.
+#   gcloud builds submit --config cloudbuild.yaml \
+#     --substitutions=_REGION=us-central1,_REPO=grpc-mesh,SHORT_SHA=$(git rev-parse --short HEAD) .
+substitutions:
+  _REGION: us-central1
+  _REPO: grpc-mesh
+  _IMAGE: greeter
+steps:
+  - name: golang:1.26
+    entrypoint: go
+    args: ["vet", "./..."]
+  - name: golang:1.26
+    entrypoint: go
+    args: ["test", "./..."]
+  - name: gcr.io/cloud-builders/docker
+    env: ["DOCKER_BUILDKIT=1"]
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_IMAGE}:${SHORT_SHA}
+      - .
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_IMAGE}:${SHORT_SHA}
+options:
+  logging: CLOUD_LOGGING_ONLY
