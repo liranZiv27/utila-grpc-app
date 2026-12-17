@@ -130,7 +130,12 @@ func main() {
 	}
 	defer cleanup()
 
-	lis, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", *port))
+	// tcp4 on 0.0.0.0, not "tcp": on a dual-stack host Go reports a "tcp"
+	// wildcard listener as [::]:port, and the xDS server asks the control plane
+	// for the Listener named after that address
+	// (grpc/server?xds.resource.listening_address=[::]:50051). Cloud Service Mesh
+	// serves 0.0.0.0:<port>, so the listener would never be found.
+	lis, err := net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", *port))
 	if err != nil {
 		slog.Error("listen", "port", *port, "err", err)
 		os.Exit(1)
